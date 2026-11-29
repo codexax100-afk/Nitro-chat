@@ -3,6 +3,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { ChatPane } from './components/ChatPane';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import {
+  API_BASE_URL,
   cancelFriendRequest,
   fetchCurrentUser,
   fetchFriendsOverview,
@@ -93,8 +94,16 @@ export default function App() {
 
     const connect = () => {
       if (disposed) return;
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      let wsUrl: string;
+      if (API_BASE_URL) {
+        const parsed = new URL(API_BASE_URL);
+        const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+        wsUrl = `${wsProto}//${parsed.host}/ws`;
+      } else {
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        wsUrl = `${protocol}//${window.location.host}/ws`;
+      }
+      const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
       ws.onopen = () => {

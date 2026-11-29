@@ -38,6 +38,25 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
 
+  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
+  if (allowedOrigin) {
+    app.use((req, res, next) => {
+      const origin = req.headers.origin;
+      if (origin === allowedOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        if (req.method === 'OPTIONS') {
+          res.status(204).end();
+          return;
+        }
+      }
+      next();
+    });
+  }
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
   const onlineSockets = new Map<string, Set<AuthedWebSocket>>();

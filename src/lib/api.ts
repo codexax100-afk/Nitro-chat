@@ -2,6 +2,8 @@ import type { ChatMessage, FriendItem, FriendRequestItem, FriendsOverview, Publi
 
 let inMemoryToken: string | null = null;
 
+export const API_BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
 export function setAuthToken(token: string | null): void {
   inMemoryToken = token;
 }
@@ -20,11 +22,18 @@ async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
 
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
     headers,
     credentials: 'include',
   });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'خادم الدردشة (Node.js) غير متصل على هذا الرابط. GitHub Pages يستضيف الواجهة فقط — قم بتشغيل الخادم على استضافة تدعم Node.js أو استخدم رابط التطبيق المشترك.',
+    );
+  }
 
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {

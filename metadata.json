@@ -2,5 +2,7 @@
   "name": "واصل - شات فوري بالرمز",
   "description": "موقع دردشة عربي بسيط وسريع يشبه واتساب: سجل باسمك الأول والثاني وكلمة المرور واحصل على رمز من 5 أرقام لإضافة الأصدقاء والدردشة الفورية.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
