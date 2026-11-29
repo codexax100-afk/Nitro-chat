@@ -1,0 +1,189 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public chat profile for a registered user with a unique 5-digit code.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "code": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "avatarColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "online": { "type": "boolean" },
+        "lastSeen": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "firstName", "lastName", "fullName", "code", "avatarColor", "online", "lastSeen", "createdAt", "updatedAt"]
+    },
+    "UserCredential": {
+      "title": "UserCredential",
+      "description": "Owner-only hashed local passcode for profile verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passwordHash": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "passwordHash", "updatedAt"]
+    },
+    "CodeIndexEntry": {
+      "title": "CodeIndexEntry",
+      "description": "Direct 5-digit code lookup record mapping a unique code to a user profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "avatarColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "code", "firstName", "lastName", "fullName", "avatarColor", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Friend request sent by 5-digit code between two users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "toUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromFirstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fromLastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "fromName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "fromCode": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "fromColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "toFirstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "toLastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "toName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "toCode": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "toColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "fromUid",
+        "toUid",
+        "fromFirstName",
+        "fromLastName",
+        "fromName",
+        "fromCode",
+        "fromColor",
+        "toFirstName",
+        "toLastName",
+        "toName",
+        "toCode",
+        "toColor",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Friendship": {
+      "title": "Friendship",
+      "description": "Accepted friendship edge enabling direct real-time chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requestId": { "type": "string", "minLength": 1, "maxLength": 260, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userAUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userBUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userAName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "userAFirstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "userALastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "userACode": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "userAColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "userBName": { "type": "string", "minLength": 1, "maxLength": 62 },
+        "userBFirstName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "userBLastName": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "userBCode": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{5}$" },
+        "userBColor": { "type": "string", "minLength": 7, "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "lastMessageSenderUid": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "requestId",
+        "userAUid",
+        "userBUid",
+        "userAName",
+        "userAFirstName",
+        "userALastName",
+        "userACode",
+        "userAColor",
+        "userBName",
+        "userBFirstName",
+        "userBLastName",
+        "userBCode",
+        "userBColor",
+        "lastMessageText",
+        "lastMessageSenderUid",
+        "lastMessageAt",
+        "createdAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Direct chat message inside a friendship conversation.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiverUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "readAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderUid", "receiverUid", "text", "createdAt"]
+    },
+    "TypingStatus": {
+      "title": "TypingStatus",
+      "description": "Real-time typing indicator document per participant in a friendship.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isTyping": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "isTyping", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/credentials/{docId}": {
+      "schema": { "$ref": "#/entities/UserCredential" },
+      "description": "Owner-only hashed local passcode document."
+    },
+    "/codeIndex/{code}": {
+      "schema": { "$ref": "#/entities/CodeIndexEntry" },
+      "description": "Unique 5-digit code lookup directory."
+    },
+    "/friendRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/FriendRequest" },
+      "description": "Pending, accepted, and declined friend requests."
+    },
+    "/friendships/{friendshipId}": {
+      "schema": { "$ref": "#/entities/Friendship" },
+      "description": "Canonical friendship pairs between two users."
+    },
+    "/friendships/{friendshipId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages exchanged within a friendship."
+    },
+    "/friendships/{friendshipId}/typing/{userId}": {
+      "schema": { "$ref": "#/entities/TypingStatus" },
+      "description": "Live typing indicator for a participant."
+    }
+  }
+}

@@ -1,44 +1,57 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { AuthScreen } from './components/AuthScreen';
 import { ChatPane } from './components/ChatPane';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
+import { auth } from './lib/firebase';
 import {
-  API_BASE_URL,
-  cancelFriendRequest,
-  fetchCurrentUser,
-  fetchFriendsOverview,
-  fetchMessages,
-  getAuthToken,
-  logoutUser,
-  markConversationRead,
-  respondToFriendRequest,
-  sendFriendRequest,
-  sendMessage,
-} from './lib/api';
-import type { ChatMessage, FriendItem, FriendRequestItem, PublicUser, ServerWsEvent } from './types';
+  cancelFriendRequestDoc,
+  getUserProfile,
+  markMessagesRead,
+  respondToFriendRequestDoc,
+  sendChatMessage,
+  sendFriendRequestByCode,
+  setTypingStatus,
+  subscribeFriendRequests,
+  subscribeFriendships,
+  subscribeFriendTyping,
+  subscribeMessages,
+  subscribeUserPresence,
+  updatePresence,
+} from './lib/chatService';
+import type { ChatMessage, FriendItem, FriendRequestItem, PublicUser } from './types';
+
+function friendlyErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    if (err.message.startsWith('{')) {
+      return fallback;
+    }
+    return err.message;
+  }
+  return fallback;
+}
 
 export default function App() {
-  const [authChecked, setAuthChecked] = useState(false);
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [currentUser, setCurrentUser] = useState<PublicUser | null>(null);
+  const [needsProfileSetup, setNeedsProfileSetup] = useState(false);
 
-  const [friends, setFriends] = useState<FriendItem[]>([]);
+  const [friendsRaw, setFriendsRaw] = useState<FriendItem[]>([]);
+  const [presenceByUserId, setPresenceByUserId] = useState<Record<string, boolean>>({});
   const [incomingRequests, setIncomingRequests] = useState<FriendRequestItem[]>([]);
   const [sentRequests, setSentRequests] = useState<FriendRequestItem[]>([]);
+
   const [activeTab, setActiveTab] = useState<SidebarTab>('friends');
   const [activeFriendId, setActiveFriendId] = useState<string | null>(null);
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
-  const [messagesByFriend, setMessagesByFriend] = useState<Record<string, ChatMessage[]>>({});
-  const [loadingFriendId, setLoadingFriendId] = useState<string | null>(null);
-  const [typingByUserId, setTypingByUserId] = useState<Record<string, boolean>>({});
+  const [activeMessages, setActiveMessages] = useState<ChatMessage[]>([]);
+  const [loadingMessages, setLoadingMessages] = useState(false);
+  const [isFriendTyping, setIsFriendTyping] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  const wsRef = useRef<WebSocket | null>(null);
-  const activeFriendIdRef = useRef<string | null>(null);
-  const currentUserRef = useRef<PublicUser | null>(null);
-
-  activeFriendIdRef.current = activeFriendId;
-  currentUserRef.current = currentUser;
+  const prevIncomingIdsRef = useRef<Set<string> | null>(null);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -47,311 +60,221 @@ export default function App() {
     }, 3500);
   }, []);
 
-  // Restore session on initial mount if HttpOnly cookie is present
+  // Firebase Auth state listener
   useEffect(() => {
-    let cancelled = false;
-    fetchCurrentUser()
-      .then((res) => {
-        if (!cancelled) {
-          setCurrentUser(res.user);
-        }
-      })
-      .catch(() => {
-        // Not logged in yet
-      })
-      .finally(() => {
-        if (!cancelled) setAuthChecked(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const loadOverview = useCallback(async () => {
-    try {
-      const overview = await fetchFriendsOverview();
-      setFriends(overview.friends);
-      setIncomingRequests(overview.incomingRequests);
-      setSentRequests(overview.sentRequests);
-    } catch {
-      // Ignore transient errors
-    }
-  }, []);
-
-  // Fetch initial friends & requests once authenticated
-  useEffect(() => {
-    if (!currentUser) return;
-    void loadOverview();
-  }, [currentUser, loadOverview]);
-
-  // Real-time WebSocket connection with auto-reconnect
-  useEffect(() => {
-    if (!currentUser) return;
-
-    let disposed = false;
-    let reconnectTimer: number | null = null;
-    let attempt = 0;
-
-    const connect = () => {
-      if (disposed) return;
-      let wsUrl: string;
-      if (API_BASE_URL) {
-        const parsed = new URL(API_BASE_URL);
-        const wsProto = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-        wsUrl = `${wsProto}//${parsed.host}/ws`;
-      } else {
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        wsUrl = `${protocol}//${window.location.host}/ws`;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      setFirebaseUser(fbUser);
+      if (!fbUser) {
+        setCurrentUser(null);
+        setNeedsProfileSetup(false);
+        setFriendsRaw([]);
+        setIncomingRequests([]);
+        setSentRequests([]);
+        setActiveFriendId(null);
+        setMobileShowChat(false);
+        setAuthReady(true);
+        return;
       }
-      const ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
 
-      ws.onopen = () => {
-        attempt = 0;
-        const token = getAuthToken();
-        if (token) {
-          ws.send(JSON.stringify({ type: 'auth', token }));
+      try {
+        const profile = await getUserProfile(fbUser.uid);
+        if (profile) {
+          setCurrentUser(profile);
+          setNeedsProfileSetup(false);
+        } else {
+          setCurrentUser(null);
+          setNeedsProfileSetup(true);
         }
-        void loadOverview();
-      };
+      } catch {
+        setCurrentUser(null);
+        setNeedsProfileSetup(true);
+      } finally {
+        setAuthReady(true);
+      }
+    });
 
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data as string) as ServerWsEvent;
-          const me = currentUserRef.current;
-          if (!me) return;
+    return () => unsub();
+  }, []);
 
-          switch (data.type) {
-            case 'presence:update': {
-              setFriends((prev) =>
-                prev.map((f) => (f.id === data.userId ? { ...f, online: data.online } : f)),
-              );
-              break;
+  // Online presence lifecycle
+  useEffect(() => {
+    if (!currentUser) return;
+    void updatePresence(currentUser.id, true).catch(() => undefined);
+
+    const handleBeforeUnload = () => {
+      void updatePresence(currentUser.id, false).catch(() => undefined);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [currentUser]);
+
+  // Subscribe to friendships and friend requests only when authenticated & profiled
+  useEffect(() => {
+    if (!currentUser) return;
+    prevIncomingIdsRef.current = null;
+
+    const unsubFriends = subscribeFriendships(currentUser.id, (list) => {
+      setFriendsRaw(list);
+    });
+
+    const unsubRequests = subscribeFriendRequests(
+      currentUser.id,
+      (incoming) => {
+        if (prevIncomingIdsRef.current !== null) {
+          for (const req of incoming) {
+            if (!prevIncomingIdsRef.current.has(req.id)) {
+              showToast(`طلب صداقة جديد من ${req.user.fullName}`);
             }
-
-            case 'friend_request:received': {
-              setIncomingRequests((prev) => {
-                if (prev.some((r) => r.id === data.request.id)) return prev;
-                return [data.request, ...prev];
-              });
-              showToast(`طلب صداقة جديد من ${data.request.user.fullName}`);
-              break;
-            }
-
-            case 'friend_request:updated': {
-              setSentRequests((prev) => prev.filter((r) => r.id !== data.requestId));
-              if (data.status === 'accepted' && data.friend) {
-                const newFriend = data.friend;
-                setFriends((prev) => {
-                  if (prev.some((f) => f.id === newFriend.id)) return prev;
-                  return [newFriend, ...prev];
-                });
-                showToast(`وافق ${newFriend.fullName} على طلب الصداقة!`);
-              }
-              break;
-            }
-
-            case 'friend_request:cancelled': {
-              setIncomingRequests((prev) => prev.filter((r) => r.id !== data.requestId));
-              break;
-            }
-
-            case 'message:new': {
-              const msg = data.message;
-              const partnerId = msg.senderId === me.id ? msg.receiverId : msg.senderId;
-              const isOpenChat = activeFriendIdRef.current === partnerId;
-
-              setMessagesByFriend((prev) => {
-                const existing = prev[partnerId] || [];
-                if (existing.some((m) => m.id === msg.id)) return prev;
-                return {
-                  ...prev,
-                  [partnerId]: [...existing, msg],
-                };
-              });
-
-              if (isOpenChat && msg.senderId === partnerId) {
-                void markConversationRead(partnerId);
-              }
-
-              setFriends((prev) => {
-                const updated = prev.map((f) => {
-                  if (f.id !== partnerId) return f;
-                  const nextUnread =
-                    msg.senderId === partnerId && !isOpenChat ? f.unreadCount + 1 : f.unreadCount;
-                  return {
-                    ...f,
-                    lastMessage: msg,
-                    unreadCount: nextUnread,
-                  };
-                });
-                return updated.sort((a, b) => {
-                  const aTime = a.lastMessage ? a.lastMessage.createdAt : a.createdAt;
-                  const bTime = b.lastMessage ? b.lastMessage.createdAt : b.createdAt;
-                  return bTime - aTime;
-                });
-              });
-              break;
-            }
-
-            case 'message:read': {
-              const readerId = data.byUserId;
-              setMessagesByFriend((prev) => {
-                const list = prev[readerId];
-                if (!list) return prev;
-                return {
-                  ...prev,
-                  [readerId]: list.map((m) =>
-                    m.senderId === me.id && m.readAt === null ? { ...m, readAt: data.readAt } : m,
-                  ),
-                };
-              });
-              break;
-            }
-
-            case 'typing:update': {
-              setTypingByUserId((prev) => ({
-                ...prev,
-                [data.userId]: data.isTyping,
-              }));
-              break;
-            }
-
-            default:
-              break;
           }
-        } catch {
-          // Ignore invalid socket messages
         }
-      };
-
-      ws.onclose = () => {
-        wsRef.current = null;
-        if (!disposed) {
-          const delay = Math.min(1000 * Math.pow(1.6, attempt), 10000);
-          attempt += 1;
-          reconnectTimer = window.setTimeout(connect, delay);
-        }
-      };
-    };
-
-    connect();
+        prevIncomingIdsRef.current = new Set(incoming.map((r) => r.id));
+        setIncomingRequests(incoming);
+      },
+      (sent) => {
+        setSentRequests(sent);
+      },
+    );
 
     return () => {
-      disposed = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
+      unsubFriends();
+      unsubRequests();
     };
-  }, [currentUser, loadOverview, showToast]);
+  }, [currentUser, showToast]);
 
-  const handleSelectFriend = async (friendId: string) => {
+  // Subscribe to online presence for each friend
+  const friendIdsKey = friendsRaw.map((f) => f.id).sort().join(',');
+  useEffect(() => {
+    if (!currentUser || friendsRaw.length === 0) {
+      setPresenceByUserId({});
+      return;
+    }
+
+    const unsubs = friendsRaw.map((friend) =>
+      subscribeUserPresence(friend.id, (online) => {
+        setPresenceByUserId((prev) => ({
+          ...prev,
+          [friend.id]: online,
+        }));
+      }),
+    );
+
+    return () => {
+      for (const unsub of unsubs) unsub();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUser?.id, friendIdsKey]);
+
+  const friends = useMemo(
+    () =>
+      friendsRaw.map((f) => ({
+        ...f,
+        online: Boolean(presenceByUserId[f.id]),
+      })),
+    [friendsRaw, presenceByUserId],
+  );
+
+  const activeFriend = useMemo(
+    () => friends.find((f) => f.id === activeFriendId) ?? null,
+    [friends, activeFriendId],
+  );
+
+  // Subscribe to messages & typing status for the active conversation
+  useEffect(() => {
+    if (!currentUser || !activeFriend) {
+      setActiveMessages([]);
+      setIsFriendTyping(false);
+      setLoadingMessages(false);
+      return;
+    }
+
+    setLoadingMessages(true);
+    const unsubMsgs = subscribeMessages(activeFriend.friendshipId, currentUser.id, (msgs) => {
+      setActiveMessages(msgs);
+      setLoadingMessages(false);
+
+      const unreadIds = msgs
+        .filter((m) => m.receiverId === currentUser.id && m.readAt === null)
+        .map((m) => m.id);
+      if (unreadIds.length > 0) {
+        void markMessagesRead(activeFriend.friendshipId, unreadIds).catch(() => undefined);
+      }
+    });
+
+    const unsubTyping = subscribeFriendTyping(
+      activeFriend.friendshipId,
+      activeFriend.id,
+      (typing) => {
+        setIsFriendTyping(typing);
+      },
+    );
+
+    return () => {
+      unsubMsgs();
+      unsubTyping();
+    };
+  }, [currentUser, activeFriend?.friendshipId, activeFriend?.id]);
+
+  const handleSelectFriend = (friendId: string) => {
     setActiveFriendId(friendId);
     setMobileShowChat(true);
-
-    setFriends((prev) => prev.map((f) => (f.id === friendId ? { ...f, unreadCount: 0 } : f)));
-
-    setLoadingFriendId(friendId);
-    try {
-      const res = await fetchMessages(friendId);
-      setMessagesByFriend((prev) => ({
-        ...prev,
-        [friendId]: res.messages,
-      }));
-    } finally {
-      setLoadingFriendId((prev) => (prev === friendId ? null : prev));
-    }
   };
 
   const handleSendFriendRequest = async (code: string): Promise<string> => {
-    const res = await sendFriendRequest(code);
-    if (res.autoAccepted && res.friend) {
-      const acceptedFriend = res.friend;
-      setFriends((prev) => {
-        if (prev.some((f) => f.id === acceptedFriend.id)) return prev;
-        return [acceptedFriend, ...prev];
-      });
-      setIncomingRequests((prev) => prev.filter((r) => r.user.id !== acceptedFriend.id));
-    } else if (res.request) {
-      const newReq = res.request;
-      setSentRequests((prev) => {
-        if (prev.some((r) => r.id === newReq.id)) return prev;
-        return [newReq, ...prev];
-      });
+    if (!currentUser) throw new Error('يرجى تسجيل الدخول');
+    try {
+      const res = await sendFriendRequestByCode(currentUser, code);
+      return res.message;
+    } catch (err) {
+      throw new Error(friendlyErrorMessage(err, 'تعذر إرسال طلب الصداقة'));
     }
-    return res.message;
   };
 
   const handleRespondRequest = async (requestId: string, action: 'accept' | 'decline') => {
-    const res = await respondToFriendRequest(requestId, action);
-    setIncomingRequests((prev) => prev.filter((r) => r.id !== requestId));
-
-    if (res.status === 'accepted' && res.friend) {
-      const newFriend = res.friend;
-      setFriends((prev) => {
-        if (prev.some((f) => f.id === newFriend.id)) return prev;
-        return [newFriend, ...prev];
-      });
-      setActiveTab('friends');
-      await handleSelectFriend(newFriend.id);
+    try {
+      const newFriendUid = await respondToFriendRequestDoc(requestId, action);
+      if (action === 'accept' && newFriendUid) {
+        setActiveTab('friends');
+        setActiveFriendId(newFriendUid);
+        setMobileShowChat(true);
+      }
+    } catch (err) {
+      showToast(friendlyErrorMessage(err, 'تعذر معالجة طلب الصداقة'));
     }
   };
 
   const handleCancelSentRequest = async (requestId: string) => {
-    await cancelFriendRequest(requestId);
-    setSentRequests((prev) => prev.filter((r) => r.id !== requestId));
+    try {
+      await cancelFriendRequestDoc(requestId);
+    } catch (err) {
+      showToast(friendlyErrorMessage(err, 'تعذر إلغاء الطلب'));
+    }
   };
 
   const handleSendMessage = async (text: string) => {
-    if (!activeFriendId) return;
-    const res = await sendMessage(activeFriendId, text);
-    const msg = res.message;
-
-    setMessagesByFriend((prev) => {
-      const list = prev[activeFriendId] || [];
-      if (list.some((m) => m.id === msg.id)) return prev;
-      return {
-        ...prev,
-        [activeFriendId]: [...list, msg],
-      };
-    });
-
-    setFriends((prev) => {
-      const updated = prev.map((f) => (f.id === activeFriendId ? { ...f, lastMessage: msg } : f));
-      return updated.sort((a, b) => {
-        const aTime = a.lastMessage ? a.lastMessage.createdAt : a.createdAt;
-        const bTime = b.lastMessage ? b.lastMessage.createdAt : b.createdAt;
-        return bTime - aTime;
-      });
-    });
+    if (!currentUser || !activeFriend) return;
+    try {
+      await sendChatMessage(activeFriend.friendshipId, currentUser.id, activeFriend.id, text);
+    } catch (err) {
+      showToast(friendlyErrorMessage(err, 'تعذر إرسال الرسالة'));
+      throw err;
+    }
   };
 
   const handleTypingChange = (isTyping: boolean) => {
-    if (!activeFriendId || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    wsRef.current.send(
-      JSON.stringify({
-        type: 'typing',
-        friendId: activeFriendId,
-        isTyping,
-      }),
-    );
+    if (!currentUser || !activeFriend) return;
+    void setTypingStatus(activeFriend.friendshipId, currentUser.id, isTyping).catch(() => undefined);
   };
 
   const handleLogout = async () => {
-    await logoutUser();
-    setCurrentUser(null);
-    setFriends([]);
-    setIncomingRequests([]);
-    setSentRequests([]);
-    setMessagesByFriend({});
-    setActiveFriendId(null);
-    setMobileShowChat(false);
-    setTypingByUserId({});
+    if (currentUser) {
+      await updatePresence(currentUser.id, false).catch(() => undefined);
+    }
+    await signOut(auth);
   };
 
-  if (!authChecked) {
+  if (!authReady) {
     return (
       <div className="min-h-screen bg-slate-100 flex items-center justify-center">
         <p className="text-sm font-medium text-slate-500">جاري التحميل...</p>
@@ -359,19 +282,23 @@ export default function App() {
     );
   }
 
-  if (!currentUser) {
+  if (!firebaseUser || needsProfileSetup || !currentUser) {
     return (
       <AuthScreen
-        onAuthenticated={(user) => {
+        firebaseUser={firebaseUser}
+        needsProfileSetup={needsProfileSetup}
+        onProfileCreated={(user) => {
           setCurrentUser(user);
+          setNeedsProfileSetup(false);
           setActiveTab('friends');
         }}
       />
     );
   }
 
-  const activeFriend = friends.find((f) => f.id === activeFriendId) ?? null;
-  const activeMessages = activeFriendId ? messagesByFriend[activeFriendId] || [] : [];
+  const typingMap: Record<string, boolean> = activeFriend && isFriendTyping
+    ? { [activeFriend.id]: true }
+    : {};
 
   return (
     <div className="h-dvh w-full bg-slate-200/70 md:p-3 lg:p-4 flex items-center justify-center overflow-hidden">
@@ -398,9 +325,9 @@ export default function App() {
             sentRequests={sentRequests}
             activeFriendId={activeFriendId}
             activeTab={activeTab}
-            typingByUserId={typingByUserId}
+            typingByUserId={typingMap}
             onSelectTab={setActiveTab}
-            onSelectFriend={(fid) => void handleSelectFriend(fid)}
+            onSelectFriend={handleSelectFriend}
             onSendFriendRequest={handleSendFriendRequest}
             onRespondRequest={handleRespondRequest}
             onCancelSentRequest={handleCancelSentRequest}
@@ -414,8 +341,8 @@ export default function App() {
             currentUser={currentUser}
             friend={activeFriend}
             messages={activeMessages}
-            loadingMessages={loadingFriendId === activeFriendId}
-            isFriendTyping={activeFriend ? Boolean(typingByUserId[activeFriend.id]) : false}
+            loadingMessages={loadingMessages}
+            isFriendTyping={isFriendTyping}
             onBackToSidebar={() => setMobileShowChat(false)}
             onOpenAddFriend={() => {
               setMobileShowChat(false);

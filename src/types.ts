@@ -9,9 +9,11 @@ export interface PublicUser {
 }
 
 export interface FriendItem extends PublicUser {
+  friendshipId: string;
   online: boolean;
-  lastMessage: ChatMessage | null;
-  unreadCount: number;
+  lastMessageText: string;
+  lastMessageSenderId: string;
+  lastMessageAt: number;
 }
 
 export interface FriendRequestItem {
@@ -30,25 +32,3 @@ export interface ChatMessage {
   createdAt: number;
   readAt: number | null;
 }
-
-export interface FriendsOverview {
-  friends: FriendItem[];
-  incomingRequests: FriendRequestItem[];
-  sentRequests: FriendRequestItem[];
-}
-
-export type ServerWsEvent =
-  | { type: 'auth:ok'; userId: string }
-  | { type: 'auth:error'; message: string }
-  | { type: 'presence:update'; userId: string; online: boolean }
-  | { type: 'friend_request:received'; request: FriendRequestItem }
-  | {
-      type: 'friend_request:updated';
-      requestId: string;
-      status: 'accepted' | 'declined';
-      friend?: FriendItem;
-    }
-  | { type: 'friend_request:cancelled'; requestId: string }
-  | { type: 'message:new'; message: ChatMessage }
-  | { type: 'message:read'; byUserId: string; readAt: number }
-  | { type: 'typing:update'; userId: string; isTyping: boolean };

@@ -130,8 +130,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return f.fullName.toLowerCase().includes(q) || f.code.includes(q);
   });
 
-  const totalUnread = friends.reduce((acc, f) => acc + f.unreadCount, 0);
-
   return (
     <aside className="w-full h-full bg-white border-l border-slate-200 flex flex-col">
       {/* User Profile & 5-digit Code Header */}
@@ -199,9 +197,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           >
             <MessageSquare className="w-3.5 h-3.5 shrink-0" />
             <span>الأصدقاء</span>
-            {totalUnread > 0 && (
-              <span className="font-mono-code text-[11px] font-bold text-emerald-700">
-                ({totalUnread})
+            {friends.length > 0 && (
+              <span className="font-mono-code text-[11px] font-bold text-slate-500">
+                ({friends.length})
               </span>
             )}
           </button>
@@ -304,9 +302,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <span className="text-sm font-bold text-slate-900 truncate">
                             {friend.fullName}
                           </span>
-                          {friend.lastMessage && (
+                          {friend.lastMessageText && (
                             <span className="text-[11px] text-slate-400 font-mono-code shrink-0">
-                              {formatCompactTime(friend.lastMessage.createdAt)}
+                              {formatCompactTime(friend.lastMessageAt)}
                             </span>
                           )}
                         </div>
@@ -315,21 +313,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <p className="text-xs truncate">
                             {isTyping ? (
                               <span className="text-emerald-700 font-semibold">يكتب الآن...</span>
-                            ) : friend.lastMessage ? (
+                            ) : friend.lastMessageText ? (
                               <span className="text-slate-500">
-                                {friend.lastMessage.senderId === currentUser.id ? 'أنت: ' : ''}
-                                {friend.lastMessage.text}
+                                {friend.lastMessageSenderId === currentUser.id ? 'أنت: ' : ''}
+                                {friend.lastMessageText}
                               </span>
                             ) : (
                               <span className="text-slate-400">ابدأ المحادثة الآن</span>
                             )}
                           </p>
-
-                          {friend.unreadCount > 0 && (
-                            <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-emerald-700 text-white text-[11px] font-bold font-mono-code flex items-center justify-center shrink-0">
-                              {friend.unreadCount}
-                            </span>
-                          )}
                         </div>
                       </div>
                     </button>
