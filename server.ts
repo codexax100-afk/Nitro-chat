@@ -217,7 +217,7 @@ async function bootstrap(): Promise<void> {
   // Auth routes
   app.post('/api/auth/register', async (req: Request, res: Response) => {
     try {
-      const { firstName, lastName, password } = req.body as {
+      const { firstName, lastName, password } = (req.body ?? {}) as {
         firstName?: unknown;
         lastName?: unknown;
         password?: unknown;
@@ -260,7 +260,7 @@ async function bootstrap(): Promise<void> {
 
   app.post('/api/auth/login', async (req: Request, res: Response) => {
     try {
-      const { identifier, password } = req.body as {
+      const { identifier, password } = (req.body ?? {}) as {
         identifier?: unknown;
         password?: unknown;
       };

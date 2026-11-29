@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, KeyRound, MessageCircle, UserPlus, ArrowLeft } from 'lucide-react';
-import { loginUser, registerUser } from '../lib/api';
+import { API_BASE_URL, loginUser, registerUser } from '../lib/api';
 import type { PublicUser } from '../types';
 
 interface AuthScreenProps {
@@ -16,6 +16,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const isStaticGitHubPagesWithoutBackend =
+    typeof window !== 'undefined' &&
+    window.location.hostname.endsWith('.github.io') &&
+    !API_BASE_URL;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,6 +145,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onAuthenticated }) => {
                 : 'سجّل الدخول برمزك (5 أرقام) أو باسمك الأول والثاني.'}
             </p>
           </div>
+
+          {isStaticGitHubPagesWithoutBackend && (
+            <div className="mb-5 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed">
+              هذا الرابط يعمل على GitHub Pages كواجهة فقط بدون خادم Node.js. لتسجيل الحسابات والدردشة الحية، شغّل المشروع على استضافة تدعم Node.js مثل Render أو Railway.
+            </div>
+          )}
 
           {error && (
             <div

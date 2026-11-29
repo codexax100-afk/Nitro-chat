@@ -84,12 +84,16 @@ export class ChatStore {
 
   private persist(): Promise<void> {
     const snapshot = JSON.stringify(this.data, null, 2);
-    this.writeQueue = this.writeQueue.then(async () => {
-      const tmpFile = `${DATA_FILE}.${crypto.randomUUID()}.tmp`;
-      await fs.writeFile(tmpFile, snapshot, 'utf8');
-      await fs.rename(tmpFile, DATA_FILE);
-    });
-    return this.writeQueue;
+    const nextWrite = this.writeQueue
+      .catch(() => undefined)
+      .then(async () => {
+        await fs.mkdir(DATA_DIR, { recursive: true });
+        const tmpFile = `${DATA_FILE}.${crypto.randomUUID()}.tmp`;
+        await fs.writeFile(tmpFile, snapshot, 'utf8');
+        await fs.rename(tmpFile, DATA_FILE);
+      });
+    this.writeQueue = nextWrite;
+    return nextWrite;
   }
 
   normalizeName(firstName: string, lastName: string): string {
